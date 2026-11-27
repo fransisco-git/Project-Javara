@@ -176,7 +176,9 @@ class TraditionalOutfit {
     final lowerId = id.toLowerCase();
     if (lowerId.contains('kebaya') || lowerId.contains('kartini')) {
       return 'assets/images/model_kebaya_kartini_solo.jpg';
-    } else if (lowerId.contains('kanigaran') || lowerId.contains('basahan') || lowerId.contains('pengantin')) {
+    } else if (lowerId.contains('kanigaran')) {
+      return 'assets/images/model_solo_kanigaran_couple.jpg';
+    } else if (lowerId.contains('basahan') || lowerId.contains('pengantin')) {
       return 'assets/images/model_solo_basahan_bride.jpg';
     } else if (lowerId.contains('surjan') || lowerId.contains('lurik')) {
       return 'assets/images/model_surjan_pranakan_solo.jpg';
