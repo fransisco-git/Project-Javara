@@ -184,7 +184,9 @@ class TraditionalOutfit {
       return 'assets/images/model_solo_basahan_bride.jpg';
     } else if (lowerId.contains('ontrokusumo')) {
       return 'assets/images/model_surjan_ontrokusumo.jpg';
-    } else if (lowerId.contains('surjan') || lowerId.contains('lurik')) {
+    } else if (lowerId.contains('lurik')) {
+      return 'assets/images/model_lurik_prasaja.jpg';
+    } else if (lowerId.contains('surjan')) {
       return 'assets/images/model_surjan_pranakan_solo.jpg';
     }
     return 'assets/images/model_jawi_jangkep_solo.jpg';
