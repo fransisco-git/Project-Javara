@@ -174,7 +174,9 @@ class TraditionalOutfit {
 
   String get imageAsset {
     final lowerId = id.toLowerCase();
-    if (lowerId.contains('kebaya') || lowerId.contains('kartini')) {
+    if (lowerId.contains('jepara')) {
+      return 'assets/images/model_kebaya_kartini_jepara.jpg';
+    } else if (lowerId.contains('kebaya') || lowerId.contains('kartini')) {
       return 'assets/images/model_kebaya_kartini_solo.jpg';
     } else if (lowerId.contains('kanigaran')) {
       return 'assets/images/model_solo_kanigaran_couple.jpg';
