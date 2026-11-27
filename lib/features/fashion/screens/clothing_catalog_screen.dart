@@ -978,7 +978,7 @@ class _ClothingCatalogScreenState extends State<ClothingCatalogScreen> {
                 ClipRRect(
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
                   child: Container(
-                    height: 160,
+                    height: 280,
                     width: double.infinity,
                     color: const Color(0xFF261D16),
                     child: Stack(
@@ -987,6 +987,7 @@ class _ClothingCatalogScreenState extends State<ClothingCatalogScreen> {
                         Image.asset(
                           outfit.imageAsset,
                           fit: BoxFit.cover,
+                          alignment: const Alignment(0, -0.55),
                           cacheWidth: outfitCacheWidth,
                           gaplessPlayback: true,
                           errorBuilder: (_, _, _) => Container(
