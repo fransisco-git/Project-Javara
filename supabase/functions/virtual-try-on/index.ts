@@ -1,16 +1,17 @@
 // Supabase Edge Function: virtual-try-on
-// Proxy aman antara aplikasi Flutter JAVARA dan Genlook Try-On API.
+// Proxy aman antara aplikasi Flutter JAVARA dan Genlook Virtual Try-On API
+// (https://api.genlook.app/tryon/v1).
 //
 // Aturan Keamanan:
 // - GENLOOK_API_KEY hanya dibaca dari Supabase Secrets (Deno.env), TIDAK PERNAH dikirim ke klien.
-// - Kontrak Request Terkunci:
+// - Kontrak Request Terkunci (Flutter -> Supabase):
 //   {
 //     "person_image_base64": "<compressed JPEG base64, max 1024px>",
 //     "garment_image_url": "<public URL of selected Central Javanese attire>",
 //     "category": "auto | tops | bottoms | one-pieces",
 //     "garment_name": "<e.g., Kebaya Beludru Solo Putri>"
 //   }
-// - Kontrak Response Terkunci:
+// - Kontrak Response Terkunci (Supabase -> Flutter):
 //   {
 //     "success": true,
 //     "result_image_url": "<URL or data:image/jpeg;base64,...>",
@@ -27,7 +28,7 @@ const CORS_HEADERS: Record<string, string> = {
 
 const VALID_CATEGORIES = new Set(["auto", "tops", "bottoms", "one-pieces"]);
 const MAX_BASE64_LENGTH = 5_000_000; // ~3.7 MB decoded cap
-const DEFAULT_GENLOOK_API_URL = "https://api.genlook.app/v1/try-on";
+const DEFAULT_GENLOOK_BASE_URL = "https://api.genlook.app/tryon/v1";
 
 interface TryOnRequestPayload {
   person_image_base64?: unknown;
@@ -81,10 +82,67 @@ function stripDataUriPrefix(raw: string): string {
   return trimmed;
 }
 
+function decodeBase64ToBytes(b64: string): Uint8Array | null {
+  try {
+    const cleaned = b64.replace(/\s+/g, "");
+    const binaryString = atob(cleaned);
+    const bytes = new Uint8Array(binaryString.length);
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i);
+    }
+    return bytes.length > 0 ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+function detectImageType(bytes: Uint8Array): {
+  mimeType: string;
+  extension: string;
+} {
+  // PNG: 89 50 4E 47
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return { mimeType: "image/png", extension: "png" };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { mimeType: "image/webp", extension: "webp" };
+  }
+  return { mimeType: "image/jpeg", extension: "jpg" };
+}
+
+function slugifyGarmentId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return slug.length > 0 ? `javara-${slug}` : "javara-busana";
+}
+
 function extractResultImageUrl(data: Record<string, unknown>): string | null {
   const directCandidates = [
+    data.resultImageUrl,
     data.result_image_url,
+    data.imageUrl,
     data.image_url,
+    data.outputUrl,
     data.output_url,
     data.url,
   ];
@@ -102,8 +160,14 @@ function extractResultImageUrl(data: Record<string, unknown>): string | null {
   }
 
   const base64Candidate =
-    data.result_image_base64 ?? data.image_base64 ?? data.image;
-  if (typeof base64Candidate === "string" && base64Candidate.trim().length > 0) {
+    data.resultImageBase64 ??
+    data.result_image_base64 ??
+    data.imageBase64 ??
+    data.image_base64;
+  if (
+    typeof base64Candidate === "string" &&
+    base64Candidate.trim().length > 0
+  ) {
     const clean = base64Candidate.trim();
     return clean.startsWith("data:image/")
       ? clean
@@ -111,54 +175,6 @@ function extractResultImageUrl(data: Record<string, unknown>): string | null {
   }
 
   return null;
-}
-
-async function pollGenlookJob(
-  statusUrl: string,
-  apiKey: string,
-): Promise<{ url: string | null; error: string | null }> {
-  const maxAttempts = 20;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    const res = await fetch(statusUrl, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    if (!res.ok) {
-      return {
-        url: null,
-        error: "Layanan pemrosesan gambar sedang sibuk. Silakan coba lagi.",
-      };
-    }
-
-    const payload = (await res.json()) as Record<string, unknown>;
-    const status = String(payload.status ?? "").toLowerCase();
-
-    const imageUrl = extractResultImageUrl(payload);
-    if (
-      imageUrl &&
-      (status === "completed" || status === "succeeded" || status === "")
-    ) {
-      return { url: imageUrl, error: null };
-    }
-
-    if (status === "failed" || status === "error" || status === "canceled") {
-      return {
-        url: null,
-        error: "Foto tidak dapat diproses. Pastikan pose tampak depan dan pencahayaan jelas.",
-      };
-    }
-  }
-
-  return {
-    url: null,
-    error: "Pemrosesan memakan waktu terlalu lama. Silakan coba kembali.",
-  };
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -183,7 +199,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       {
         success: false,
         result_image_url: null,
-        error: "Konfigurasi layanan Try-On di server belum lengkap.",
+        error: "Konfigurasi GENLOOK_API_KEY di Supabase Secrets belum diatur.",
       },
       500,
     );
@@ -212,7 +228,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       ? body.garment_image_url.trim()
       : "";
   const rawCategory =
-    typeof body.category === "string" ? body.category.trim().toLowerCase() : "auto";
+    typeof body.category === "string"
+      ? body.category.trim().toLowerCase()
+      : "auto";
   const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : "auto";
   const garmentName =
     typeof body.garment_name === "string"
@@ -230,6 +248,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
   }
 
+  const personBytes = decodeBase64ToBytes(rawPersonBase64);
+  if (!personBytes) {
+    return jsonResponse(
+      {
+        success: false,
+        result_image_url: null,
+        error: "Data foto diri rusak. Silakan pilih foto lain.",
+      },
+      400,
+    );
+  }
+
   if (!isSafePublicHttpsUrl(garmentImageUrl)) {
     return jsonResponse(
       {
@@ -241,28 +271,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
   }
 
-  const genlookEndpoint =
-    Deno.env.get("GENLOOK_API_URL")?.trim() || DEFAULT_GENLOOK_API_URL;
+  const genlookBaseUrl = (
+    Deno.env.get("GENLOOK_API_BASE_URL")?.trim() || DEFAULT_GENLOOK_BASE_URL
+  ).replace(/\/+$/, "");
 
   try {
-    const upstreamResponse = await fetch(genlookEndpoint, {
+    // Langkah 1: Upload foto pengguna ke Genlook (/images/upload) untuk mendapatkan imageId
+    const { mimeType, extension } = detectImageType(personBytes);
+    const formData = new FormData();
+    formData.append(
+      "file",
+      new Blob([personBytes], { type: mimeType }),
+      `person.${extension}`,
+    );
+
+    const uploadResponse = await fetch(`${genlookBaseUrl}/images/upload`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
+        "x-api-key": apiKey,
       },
-      body: JSON.stringify({
-        person_image: `data:image/jpeg;base64,${rawPersonBase64}`,
-        garment_image_url: garmentImageUrl,
-        category,
-        garment_description: garmentName,
-      }),
-      signal: AbortSignal.timeout(50_000),
+      body: formData,
+      signal: AbortSignal.timeout(20_000),
     });
 
-    if (!upstreamResponse.ok) {
-      const status = upstreamResponse.status === 429 ? 429 : 502;
+    if (!uploadResponse.ok) {
+      const status = uploadResponse.status === 429 ? 429 : 502;
       return jsonResponse(
         {
           success: false,
@@ -270,61 +303,100 @@ Deno.serve(async (req: Request): Promise<Response> => {
           error:
             status === 429
               ? "Permintaan sedang padat. Tunggu sebentar lalu coba lagi."
-              : "Layanan pemrosesan busana sedang mengalami kendala. Silakan coba lagi.",
+              : "Gagal mengunggah foto diri ke layanan Try-On.",
         },
         status,
       );
     }
 
-    const upstreamData = (await upstreamResponse.json()) as Record<
-      string,
-      unknown
-    >;
+    const uploadData = (await uploadResponse.json()) as Record<string, unknown>;
+    const imageId =
+      typeof uploadData.imageId === "string"
+        ? uploadData.imageId.trim()
+        : typeof uploadData.id === "string"
+        ? uploadData.id.trim()
+        : "";
 
-    const immediateResult = extractResultImageUrl(upstreamData);
-    if (immediateResult) {
-      return jsonResponse({
-        success: true,
-        result_image_url: immediateResult,
-        error: null,
-      });
-    }
-
-    // Fallback polling jika Genlook mengembalikan async job status_url / id
-    const statusUrl =
-      typeof upstreamData.status_url === "string"
-        ? upstreamData.status_url.trim()
-        : typeof upstreamData.id === "string"
-        ? `${genlookEndpoint.replace(/\/+$/, "")}/${upstreamData.id}`
-        : null;
-
-    if (statusUrl && isSafePublicHttpsUrl(statusUrl)) {
-      const polled = await pollGenlookJob(statusUrl, apiKey);
-      if (polled.url) {
-        return jsonResponse({
-          success: true,
-          result_image_url: polled.url,
-          error: null,
-        });
-      }
+    if (!imageId) {
       return jsonResponse(
         {
           success: false,
           result_image_url: null,
-          error: polled.error ?? "Gagal menyelesaikan pemrosesan busana.",
+          error: "Layanan Try-On tidak mengembalikan ID foto.",
         },
         502,
       );
     }
 
-    return jsonResponse(
-      {
-        success: false,
-        result_image_url: null,
-        error: "Server tidak mengembalikan gambar hasil. Silakan coba lagi.",
+    // Langkah 2: Jalankan Virtual Try-On sinkron (/try-on/sync)
+    const tryOnPayload = {
+      products: [
+        {
+          externalId: slugifyGarmentId(garmentName),
+          title: garmentName,
+          description: `Traditional Central Javanese attire (${category}): ${garmentName}`,
+          images: [
+            {
+              source: {
+                url: garmentImageUrl,
+              },
+            },
+          ],
+        },
+      ],
+      person: {
+        image: {
+          source: {
+            id: imageId,
+          },
+        },
       },
-      502,
-    );
+    };
+
+    const tryOnResponse = await fetch(`${genlookBaseUrl}/try-on/sync`, {
+      method: "POST",
+      headers: {
+        "x-api-key": apiKey,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(tryOnPayload),
+      signal: AbortSignal.timeout(50_000),
+    });
+
+    if (!tryOnResponse.ok) {
+      const status = tryOnResponse.status === 429 ? 429 : 502;
+      return jsonResponse(
+        {
+          success: false,
+          result_image_url: null,
+          error:
+            status === 429
+              ? "Permintaan sedang padat. Tunggu sebentar lalu coba lagi."
+              : "Gagal memproses coba busana. Pastikan pose foto tampak depan dan jelas.",
+        },
+        status,
+      );
+    }
+
+    const tryOnData = (await tryOnResponse.json()) as Record<string, unknown>;
+    const resultUrl = extractResultImageUrl(tryOnData);
+    if (!resultUrl) {
+      return jsonResponse(
+        {
+          success: false,
+          result_image_url: null,
+          error: "Server tidak mengembalikan gambar hasil. Silakan coba lagi.",
+        },
+        502,
+      );
+    }
+
+    return jsonResponse({
+      success: true,
+      result_image_url: resultUrl,
+      error: null,
+    });
   } catch (err) {
     const isTimeout =
       err instanceof DOMException && err.name === "TimeoutError";

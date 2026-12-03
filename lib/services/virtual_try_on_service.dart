@@ -189,15 +189,19 @@ class VirtualTryOnService {
     final ownsClient = client == null;
 
     try {
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'apikey': anonKey,
+      };
+      if (!anonKey.startsWith('sb_publishable_')) {
+        headers['Authorization'] = 'Bearer $anonKey';
+      }
+
       final response = await httpClient
           .post(
             endpoint,
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'apikey': anonKey,
-              'Authorization': 'Bearer $anonKey',
-            },
+            headers: headers,
             body: jsonEncode(request.toJson()),
           )
           .timeout(timeout);

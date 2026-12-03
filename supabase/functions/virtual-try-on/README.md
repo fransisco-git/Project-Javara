@@ -1,27 +1,22 @@
 # Supabase Edge Function: `virtual-try-on`
 
-Proxy aman antara aplikasi Flutter **Javara** dan Genlook Try-On API.
+Proxy aman antara aplikasi Flutter **Javara** dan Genlook Virtual Try-On API (`https://api.genlook.app/tryon/v1`).
 
-## 1. Set Secrets di Supabase
-```bash
-supabase secrets set GENLOOK_API_KEY="YOUR_GENLOOK_API_KEY"
-# Opsional jika endpoint Genlook kustom:
-# supabase secrets set GENLOOK_API_URL="https://api.genlook.app/v1/try-on"
+## 1. Login & Link ke Project Supabase (`elskuwdtxlhmyicwxskx`)
+```powershell
+cd "c:\Users\Lenovo\Documents\Mobile JAVARA\Javara"
+npx supabase login
+npx supabase link --project-ref elskuwdtxlhmyicwxskx
 ```
 
-## 2. Deploy Edge Function
-```bash
-supabase functions deploy virtual-try-on --no-verify-jwt
+## 2. Set Secret & Deploy Edge Function
+```powershell
+npx supabase secrets set GENLOOK_API_KEY="YOUR_GENLOOK_API_KEY"
+npx supabase functions deploy virtual-try-on --no-verify-jwt
 ```
 
 ## 3. Build APK Release Flutter
-```bash
-flutter build apk --release \
-  --dart-define=SUPABASE_URL=https://<PROJECT_REF>.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=<YOUR_SUPABASE_ANON_KEY>
-```
-
-Opsional jika foto busana di-host di Supabase Storage public bucket:
-```bash
---dart-define=GARMENT_ASSET_BASE_URL=https://<PROJECT_REF>.supabase.co/storage/v1/object/public/garments
+Project URL (`https://elskuwdtxlhmyicwxskx.supabase.co`) dan Publishable Key sudah terpasang sebagai default di `lib/core/config/app_config.dart` (dan tetap bisa di-override lewat `--dart-define`):
+```powershell
+flutter build apk --release
 ```

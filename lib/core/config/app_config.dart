@@ -10,14 +10,14 @@ class AppConfig {
   /// Jalankan dengan: `flutter run --dart-define=SUPABASE_URL=https://your-project.supabase.co`
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
-    defaultValue: 'https://javara-cultural-heritage.supabase.co',
+    defaultValue: 'https://elskuwdtxlhmyicwxskx.supabase.co',
   );
 
-  /// Supabase Anon / Public Key
-  /// Jalankan dengan: `flutter run --dart-define=SUPABASE_ANON_KEY=your_anon_key`
+  /// Supabase Publishable / Anon Public Key (aman untuk klien Flutter)
+  /// Jalankan dengan: `flutter run --dart-define=SUPABASE_ANON_KEY=your_publishable_key`
   static const String supabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
-    defaultValue: '',
+    defaultValue: 'sb_publishable_QpqI8guWQWOk7KEMZOgQbg_8HnZ_b_o',
   );
 
   /// Base URL publik untuk foto busana saat diproses Supabase Edge Function `virtual-try-on`.
@@ -37,7 +37,10 @@ class AppConfig {
   /// Endpoint resmi Supabase Edge Function `virtual-try-on`.
   /// Flutter TIDAK PERNAH menghubungi API Genlook secara langsung.
   static Uri get virtualTryOnEndpoint {
-    final normalizedBase = supabaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final normalizedBase = supabaseUrl
+        .trim()
+        .replaceAll(RegExp(r'/rest/v1/?$'), '')
+        .replaceAll(RegExp(r'/+$'), '');
     return Uri.parse('$normalizedBase/functions/v1/virtual-try-on');
   }
 
