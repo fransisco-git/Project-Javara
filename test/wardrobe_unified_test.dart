@@ -140,6 +140,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.widget<NavIconWardrobe>(wardrobeIconFinder).isActive, isTrue);
       expect(find.text('Ruang Coba Busana Adat Jawa Tengah'), findsOneWidget);
+      expect(find.text('Kamera Live'), findsOneWidget);
+      expect(find.text('Foto Studio'), findsOneWidget);
+
+      // Pindah ke mode Foto Studio untuk memastikan tombol Coba Busana tetap tersedia
+      await tester.tap(find.text('Foto Studio'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Coba Busana'), findsOneWidget);
 
       // Switch ke Tab Tersimpan (Tab 3)

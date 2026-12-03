@@ -119,6 +119,8 @@ class _HomeScreenState extends State<HomeScreen> {
               TickerMode(
                 enabled: _index == 2,
                 child: WardrobeTryOnScreen(
+                  initialMode: WardrobeStudioMode.liveAr,
+                  isActiveTab: _index == 2,
                   onOpenCatalog: () => setState(() => _index = 1),
                 ),
               ),

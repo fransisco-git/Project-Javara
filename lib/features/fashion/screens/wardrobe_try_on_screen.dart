@@ -9,15 +9,28 @@ import '../../../services/saved_garments_service.dart';
 import '../../../services/try_on_image_processor.dart';
 import '../../../services/virtual_try_on_service.dart';
 import '../../home/javara_bottom_nav.dart';
+import '../ar/ar_pose_models.dart';
 import '../data/javanese_clothing_data.dart';
 import '../models/javanese_clothing_models.dart';
 import '../widgets/garment_visual.dart';
+import '../widgets/live_ar_camera_stage.dart';
 
-/// Layar Wardrobe & Virtual Try-On JAVARA.
+/// Mode tampilan studio di tab Wardrobe.
+enum WardrobeStudioMode {
+  liveAr('Kamera Live'),
+  photoStudio('Foto Studio');
+
+  const WardrobeStudioMode(this.label);
+  final String label;
+}
+
+/// Layar Wardrobe & Virtual Try-On JAVARA (Hybrid 2-Mode).
 ///
-/// Estetika editorial minimalis ala galeri ritel modern (Uniqlo / H&M / Anywear):
-/// bersih, tenang, fokus pada foto diri dan busana adat Jawa Tengah tanpa
-/// ornamen berlebihan atau lencana AI sintetis.
+/// - **Kamera Live (100% Gratis, On-Device):** Cermin AR real-time melacak pose
+///   tubuh & kepala menggunakan Google ML Kit untuk memadukan Blangkon/Kuluk,
+///   Beskap/Kebaya/Surjan, Jarik Batik, dan Bros secara bersamaan tanpa biaya API.
+/// - **Foto Studio:** Mengunggah foto atau mengambil potret bersih dari Kamera Live
+///   untuk dirender secara realistis melalui Supabase Edge Function `virtual-try-on`.
 class WardrobeTryOnScreen extends StatefulWidget {
   const WardrobeTryOnScreen({
     super.key,
@@ -25,12 +38,18 @@ class WardrobeTryOnScreen extends StatefulWidget {
     this.tryOnService,
     this.imageProcessor,
     this.initialPersonBytes,
+    this.initialMode,
+    this.enableHardwareCamera = true,
+    this.isActiveTab = true,
   });
 
   final VoidCallback? onOpenCatalog;
   final VirtualTryOnService? tryOnService;
   final TryOnImageProcessor? imageProcessor;
   final Uint8List? initialPersonBytes;
+  final WardrobeStudioMode? initialMode;
+  final bool enableHardwareCamera;
+  final bool isActiveTab;
 
   @override
   State<WardrobeTryOnScreen> createState() => _WardrobeTryOnScreenState();
@@ -49,9 +68,17 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
   late final VirtualTryOnService _tryOnService;
   late final TryOnImageProcessor _imageProcessor;
 
+  late WardrobeStudioMode _mode;
   Uint8List? _personPhotoBytes;
   late ClothingItem _selectedGarment;
   late TryOnCategory _selectedCategory;
+
+  // Lapisan aktif multi-slot khusus untuk mode Kamera Live AR
+  final Map<ArGarmentSlot, ClothingItem> _activeArLayers = {};
+  String? _arHintMessage;
+
+  // Cache hasil Foto Studio per (foto + busana + kategori) agar hemat kuota gratis
+  final Map<String, VirtualTryOnResult> _resultCache = {};
 
   // Sumber daftar busana: 0 = Semua Katalog, 1 = Tersimpan
   int _railTabIndex = 0;
@@ -73,9 +100,17 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
     _imageProcessor = widget.imageProcessor ?? TryOnImageProcessor();
     _personPhotoBytes = widget.initialPersonBytes;
 
+    // Jika sudah ada foto awal (mis. test / direct photo flow), buka di Foto Studio;
+    // sebaliknya buka sesuai initialMode atau default Foto Studio jika tidak diminta Live AR.
+    _mode = widget.initialMode ??
+        (widget.initialPersonBytes != null
+            ? WardrobeStudioMode.photoStudio
+            : WardrobeStudioMode.photoStudio);
+
     SavedGarmentsService.instance.initialize();
     _selectedGarment = _resolveInitialGarment();
     _selectedCategory = TryOnCategory.fromClothingItem(_selectedGarment);
+    _seedDefaultArLayers(_selectedGarment);
 
     SavedGarmentsService.instance.requestedEquipGarmentNotifier.addListener(
       _onExternalEquipRequested,
@@ -93,6 +128,16 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
       return saved.first;
     }
     return JavaneseClothingData.upperBodyItems.first;
+  }
+
+  void _seedDefaultArLayers(ClothingItem primary) {
+    final rig = ArGarmentRigConfig.forItem(primary);
+    if (rig != null) {
+      _activeArLayers[rig.slot] = primary;
+    } else {
+      final fallbackUpper = JavaneseClothingData.upperBodyItems.first;
+      _activeArLayers[ArGarmentSlot.upperBody] = fallbackUpper;
+    }
   }
 
   void _onExternalEquipRequested() {
@@ -117,6 +162,42 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
       _selectedGarment = item;
       _selectedCategory = TryOnCategory.fromClothingItem(item);
       _errorMessage = null;
+
+      final rig = ArGarmentRigConfig.forItem(item);
+      if (rig != null) {
+        _arHintMessage = null;
+        if (_mode == WardrobeStudioMode.liveAr &&
+            _activeArLayers[rig.slot]?.id == item.id &&
+            _activeArLayers.length > 1) {
+          _activeArLayers.remove(rig.slot);
+        } else {
+          _activeArLayers[rig.slot] = item;
+        }
+      } else if (_mode == WardrobeStudioMode.liveAr) {
+        _arHintMessage =
+            '${item.name} lebih optimal dicoba pada mode Foto Studio.';
+      }
+    });
+  }
+
+  void _removeArSlot(ArGarmentSlot slot) {
+    setState(() {
+      _activeArLayers.remove(slot);
+    });
+  }
+
+  void _switchMode(WardrobeStudioMode nextMode) {
+    if (_mode == nextMode || _isProcessing) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _mode = nextMode;
+      _errorMessage = null;
+      if (nextMode == WardrobeStudioMode.liveAr && _activeArLayers.isEmpty) {
+        _seedDefaultArLayers(_selectedGarment);
+      }
+      if (nextMode == WardrobeStudioMode.photoStudio) {
+        _arHintMessage = null;
+      }
     });
   }
 
@@ -124,13 +205,33 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
     HapticFeedback.lightImpact();
     _requestToken++;
     setState(() {
-      _personPhotoBytes = null;
+      if (_mode == WardrobeStudioMode.liveAr) {
+        _activeArLayers.clear();
+        _arHintMessage = null;
+      } else {
+        _personPhotoBytes = null;
+        _tryOnResult = null;
+        _resultDataBytes = null;
+        _isProcessing = false;
+        _showAfterResult = true;
+        _errorMessage = null;
+      }
+    });
+  }
+
+  Future<void> _onCapturedFromLiveCamera(Uint8List cleanPhotoBytes) async {
+    if (!mounted) return;
+    _requestToken++;
+    setState(() {
+      _personPhotoBytes = cleanPhotoBytes;
       _tryOnResult = null;
       _resultDataBytes = null;
-      _isProcessing = false;
       _showAfterResult = true;
       _errorMessage = null;
+      _arHintMessage = null;
+      _mode = WardrobeStudioMode.photoStudio;
     });
+    await _runTryOn();
   }
 
   Future<void> _pickPhoto(ImageSource source) async {
@@ -227,6 +328,13 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
     );
   }
 
+  String _cacheKeyFor(Uint8List bytes, ClothingItem item, TryOnCategory cat) {
+    final head = bytes.isNotEmpty ? bytes.first : 0;
+    final mid = bytes.length > 1 ? bytes[bytes.length ~/ 2] : 0;
+    final tail = bytes.isNotEmpty ? bytes.last : 0;
+    return '${bytes.length}_${head}_${mid}_${tail}_${item.id}_${cat.apiValue}';
+  }
+
   Future<void> _runTryOn() async {
     final personBytes = _personPhotoBytes;
     if (personBytes == null || personBytes.isEmpty) {
@@ -236,6 +344,25 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
       return;
     }
     if (_isProcessing) return;
+
+    // Cek cache lokal agar pasangan foto+busana identik tidak menghabiskan kuota gratis
+    final cacheKey = _cacheKeyFor(
+      personBytes,
+      _selectedGarment,
+      _selectedCategory,
+    );
+    final cached = _resultCache[cacheKey];
+    if (cached != null && cached.success && cached.resultImageUrl != null) {
+      HapticFeedback.selectionClick();
+      setState(() {
+        _tryOnResult = cached;
+        _resultDataBytes =
+            cached.isDataUri ? cached.decodeDataUriBytes() : null;
+        _showAfterResult = true;
+        _errorMessage = null;
+      });
+      return;
+    }
 
     HapticFeedback.mediumImpact();
     final currentToken = ++_requestToken;
@@ -266,6 +393,7 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
         return;
       }
 
+      _resultCache[cacheKey] = result;
       setState(() {
         _isProcessing = false;
         _tryOnResult = result;
@@ -297,6 +425,7 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
   @override
   Widget build(BuildContext context) {
     final bottomPad = JavaraBottomNav.contentBottomPadding(context, extra: 24);
+    final isLiveAr = _mode == WardrobeStudioMode.liveAr;
 
     return Scaffold(
       backgroundColor: _bgCanvas,
@@ -308,18 +437,37 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
           padding: EdgeInsets.fromLTRB(20, 12, 20, bottomPad),
           children: [
             _buildEditorialHeader(),
-            const SizedBox(height: 16),
-            RepaintBoundary(child: _buildPortraitStage()),
-            if (_errorMessage != null) ...[
+            const SizedBox(height: 12),
+            _buildModeSwitcher(),
+            const SizedBox(height: 14),
+            RepaintBoundary(
+              child: isLiveAr
+                  ? LiveArCameraStage(
+                      activeLayers: _activeArLayers,
+                      onRemoveSlot: _removeArSlot,
+                      onCaptureCleanPhoto: _onCapturedFromLiveCamera,
+                      enableHardwareCamera:
+                          widget.enableHardwareCamera && widget.isActiveTab,
+                      isCapturingForStudio: _isProcessing,
+                    )
+                  : _buildPortraitStage(),
+            ),
+            if (isLiveAr && _arHintMessage != null) ...[
+              const SizedBox(height: 12),
+              _buildArHintBanner(_arHintMessage!),
+            ],
+            if (!isLiveAr && _errorMessage != null) ...[
               const SizedBox(height: 12),
               _buildErrorBanner(_errorMessage!),
             ],
             const SizedBox(height: 16),
-            _buildSelectedGarmentBar(),
-            const SizedBox(height: 14),
-            _buildPrimaryActionRow(),
-            const SizedBox(height: 24),
-            _buildGarmentRailSection(),
+            _buildSelectedGarmentBar(isLiveAr: isLiveAr),
+            if (!isLiveAr) ...[
+              const SizedBox(height: 14),
+              _buildPrimaryActionRow(),
+            ],
+            const SizedBox(height: 22),
+            _buildGarmentRailSection(isLiveAr: isLiveAr),
           ],
         ),
       ),
@@ -327,7 +475,10 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
   }
 
   Widget _buildEditorialHeader() {
-    final hasActiveVisual = _personPhotoBytes != null || _tryOnResult != null;
+    final hasActiveVisual = _mode == WardrobeStudioMode.liveAr
+        ? _activeArLayers.isNotEmpty
+        : (_personPhotoBytes != null || _tryOnResult != null);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -377,6 +528,110 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildModeSwitcher() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: _surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _borderHairline, width: 0.9),
+      ),
+      child: Row(
+        children: [
+          for (final m in WardrobeStudioMode.values)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _switchMode(m),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _mode == m ? _inkPrimary : Colors.transparent,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        m == WardrobeStudioMode.liveAr
+                            ? Icons.videocam_outlined
+                            : Icons.photo_outlined,
+                        size: 16,
+                        color: _mode == m ? _bgCanvas : _inkSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            m.label,
+                            style: JText.sans(
+                              12.5,
+                              weight:
+                                  _mode == m ? FontWeight.w700 : FontWeight.w500,
+                              color: _mode == m ? _bgCanvas : _inkSecondary,
+                            ),
+                            maxLines: 1,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildArHintBanner(String message) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: _surfaceCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _borderHairline, width: 1.0),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 17,
+            color: _accentBronze,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: JText.sans(11.5, color: _inkSecondary, height: 1.35),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => _switchMode(WardrobeStudioMode.photoStudio),
+            style: TextButton.styleFrom(
+              foregroundColor: _inkPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              'Foto Studio',
+              style: JText.sans(11.5, weight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -754,7 +1009,7 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
     );
   }
 
-  Widget _buildSelectedGarmentBar() {
+  Widget _buildSelectedGarmentBar({required bool isLiveAr}) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -786,7 +1041,7 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'BUSANA TERPILIH',
+                      isLiveAr ? 'PADUAN BUSANA AKTIF' : 'BUSANA TERPILIH',
                       style: JText.sans(
                         10,
                         weight: FontWeight.w700,
@@ -807,7 +1062,9 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${_selectedGarment.region.title} · ${_selectedGarment.category.label}',
+                      isLiveAr
+                          ? 'Ketuk item di bawah untuk memadukan Atasan, Jarik, Kepala & Bros'
+                          : '${_selectedGarment.region.title} · ${_selectedGarment.category.label}',
                       style: JText.sans(
                         11.5,
                         color: _inkSecondary,
@@ -845,62 +1102,64 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: _borderHairline),
-          const SizedBox(height: 10),
-          // Pemilih kategori API yang tenang (auto | tops | bottoms | one-pieces)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                Text(
-                  'Jenis:',
-                  style: JText.sans(
-                    11.5,
-                    weight: FontWeight.w600,
-                    color: _inkSecondary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                for (final category in TryOnCategory.values) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      selected: _selectedCategory == category,
-                      showCheckmark: false,
-                      label: Text(category.label),
-                      labelStyle: JText.sans(
-                        11.5,
-                        weight: _selectedCategory == category
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: _selectedCategory == category
-                            ? _bgCanvas
-                            : _inkPrimary,
-                      ),
-                      selectedColor: _inkPrimary,
-                      backgroundColor: _surfaceMuted,
-                      side: BorderSide(
-                        color: _selectedCategory == category
-                            ? _inkPrimary
-                            : _borderHairline,
-                        width: 0.8,
-                      ),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: _isProcessing
-                          ? null
-                          : (_) {
-                              HapticFeedback.selectionClick();
-                              setState(() => _selectedCategory = category);
-                            },
+          if (!isLiveAr) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1, color: _borderHairline),
+            const SizedBox(height: 10),
+            // Pemilih kategori API yang tenang (auto | tops | bottoms | one-pieces)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  Text(
+                    'Jenis:',
+                    style: JText.sans(
+                      11.5,
+                      weight: FontWeight.w600,
+                      color: _inkSecondary,
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  for (final category in TryOnCategory.values) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        selected: _selectedCategory == category,
+                        showCheckmark: false,
+                        label: Text(category.label),
+                        labelStyle: JText.sans(
+                          11.5,
+                          weight: _selectedCategory == category
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: _selectedCategory == category
+                              ? _bgCanvas
+                              : _inkPrimary,
+                        ),
+                        selectedColor: _inkPrimary,
+                        backgroundColor: _surfaceMuted,
+                        side: BorderSide(
+                          color: _selectedCategory == category
+                              ? _inkPrimary
+                              : _borderHairline,
+                          width: 0.8,
+                        ),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: _isProcessing
+                            ? null
+                            : (_) {
+                                HapticFeedback.selectionClick();
+                                setState(() => _selectedCategory = category);
+                              },
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -939,7 +1198,7 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
     );
   }
 
-  Widget _buildGarmentRailSection() {
+  Widget _buildGarmentRailSection({required bool isLiveAr}) {
     return ValueListenableBuilder<Set<String>>(
       valueListenable: SavedGarmentsService.instance.savedItemIdsNotifier,
       builder: (context, savedIds, _) {
@@ -1042,11 +1301,18 @@ class _WardrobeTryOnScreenState extends State<WardrobeTryOnScreen> {
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (context, index) {
                     final item = displayedItems[index];
-                    final isSelected = item.id == _selectedGarment.id;
+                    final isEquippedInAr = _activeArLayers.values.any(
+                      (layerItem) => layerItem.id == item.id,
+                    );
+                    final isSelected = isLiveAr
+                        ? isEquippedInAr
+                        : (item.id == _selectedGarment.id);
                     return RepaintBoundary(
                       child: _GarmentGalleryTile(
                         item: item,
                         isSelected: isSelected,
+                        showLiveReadyBadge:
+                            isLiveAr && ArGarmentRigConfig.isSupported(item),
                         onTap: () => _selectGarment(item),
                       ),
                     );
@@ -1127,11 +1393,13 @@ class _GarmentGalleryTile extends StatelessWidget {
     required this.item,
     required this.isSelected,
     required this.onTap,
+    this.showLiveReadyBadge = false,
   });
 
   final ClothingItem item;
   final bool isSelected;
   final VoidCallback onTap;
+  final bool showLiveReadyBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -1179,6 +1447,29 @@ class _GarmentGalleryTile extends StatelessWidget {
                             Icons.check_rounded,
                             size: 13,
                             color: Color(0xFFFAF8F5),
+                          ),
+                        ),
+                      )
+                    else if (showLiveReadyBadge)
+                      Positioned(
+                        bottom: 6,
+                        left: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xB8181512),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'Live',
+                            style: JText.sans(
+                              9,
+                              weight: FontWeight.w600,
+                              color: const Color(0xFFFAF8F5),
+                            ),
                           ),
                         ),
                       ),
