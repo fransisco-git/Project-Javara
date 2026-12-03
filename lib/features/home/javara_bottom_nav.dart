@@ -12,12 +12,17 @@ class NavItemData {
     required this.activeIcon,
     required this.inactiveIcon,
     this.iconBuilder,
+    this.isCenterHighlight = false,
   });
 
   final String label;
   final IconData activeIcon;
   final IconData inactiveIcon;
   final Widget Function(BuildContext context, bool isSelected)? iconBuilder;
+
+  /// Jika true, item dirender sebagai tombol kapsul tengah yang menonjol
+  /// (ikon saja di dalam pil terangkat, tanpa label teks agar proporsi lega).
+  final bool isCenterHighlight;
 }
 
 /// Floating Frosted Glass Capsule Bottom Navigation Bar khas JAVARA.
@@ -109,18 +114,31 @@ class JavaraBottomNav extends StatelessWidget {
                 children: [
                   for (var i = 0; i < items.length; i++)
                     Expanded(
-                      child: _InteractiveNavItem(
-                        item: items[i],
-                        isSelected: i == index,
-                        activeColor: activeColor,
-                        inactiveColor: inactiveColor,
-                        onTap: () {
-                          if (i != index) {
-                            HapticFeedback.selectionClick();
-                            onChanged(i);
-                          }
-                        },
-                      ),
+                      flex: items[i].isCenterHighlight ? 12 : 10,
+                      child: items[i].isCenterHighlight
+                          ? _CenterHighlightNavItem(
+                              item: items[i],
+                              isSelected: i == index,
+                              activeColor: activeColor,
+                              onTap: () {
+                                if (i != index) {
+                                  HapticFeedback.selectionClick();
+                                  onChanged(i);
+                                }
+                              },
+                            )
+                          : _InteractiveNavItem(
+                              item: items[i],
+                              isSelected: i == index,
+                              activeColor: activeColor,
+                              inactiveColor: inactiveColor,
+                              onTap: () {
+                                if (i != index) {
+                                  HapticFeedback.selectionClick();
+                                  onChanged(i);
+                                }
+                              },
+                            ),
                     ),
                 ],
               ),
@@ -215,6 +233,103 @@ class _InteractiveNavItem extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tombol Kapsul Tengah yang Menonjol untuk Tab Wardrobe
+/// Mengadaptasi tata letak pil terangkat di tengah navbar mengambang dengan
+/// bahasa visual Frosted Obsidian & Champagne Gold khas JAVARA.
+class _CenterHighlightNavItem extends StatelessWidget {
+  const _CenterHighlightNavItem({
+    required this.item,
+    required this.isSelected,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  final NavItemData item;
+  final bool isSelected;
+  final Color activeColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: item.label,
+      child: Tooltip(
+        message: item.label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => HapticFeedback.lightImpact(),
+          onTap: onTap,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                height: 46,
+                constraints: const BoxConstraints(minWidth: 52, maxWidth: 74),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(23),
+                  gradient: isSelected
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            activeColor,
+                            const Color(0xFFE5BA6F),
+                          ],
+                        )
+                      : const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0xFF2B221B),
+                            Color(0xFF1F1813),
+                          ],
+                        ),
+                  border: Border.all(
+                    color: isSelected
+                        ? const Color(0xFFFFE7BA)
+                        : const Color(0x4ADFB76C),
+                    width: isSelected ? 1.0 : 0.85,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: isSelected
+                          ? const Color(0x38FED897)
+                          : const Color(0x55000000),
+                      blurRadius: isSelected ? 12 : 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 24,
+                    child: Center(
+                      child: item.iconBuilder != null
+                          ? item.iconBuilder!(context, isSelected)
+                          : Icon(
+                              isSelected ? item.activeIcon : item.inactiveIcon,
+                              size: 23,
+                              color: isSelected
+                                  ? const Color(0xFF16110D)
+                                  : const Color(0xFFF3E6CE),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@ import 'package:jawara_app/features/home/javara_bottom_nav.dart';
 import 'package:jawara_app/services/saved_garments_service.dart';
 import 'package:jawara_app/widgets/navigation/nav_icon_hanger.dart';
 import 'package:jawara_app/widgets/navigation/nav_icon_home.dart';
+import 'package:jawara_app/widgets/navigation/nav_icon_wardrobe.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -33,38 +34,58 @@ void main() {
       );
       await tester.pump();
 
-      // Verifikasi 5 label teks tab standar
-      expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Koleksi'), findsOneWidget);
-      expect(find.text('Wardrobe'), findsAtLeastNWidgets(1));
-      expect(find.text('Tersimpan'), findsOneWidget);
-      expect(find.text('Profil'), findsOneWidget);
+      // Verifikasi 4 label teks tab samping + tombol kapsul tengah Wardrobe dengan NavIconWardrobe
+      final navFinder = find.byType(JavaraBottomNav);
+      expect(
+        find.descendant(of: navFinder, matching: find.text('Beranda')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.text('Koleksi')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.byType(NavIconWardrobe)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.text('Tersimpan')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navFinder, matching: find.text('Profil')),
+        findsOneWidget,
+      );
 
-      // Verifikasi custom icons untuk Beranda (NavIconHome) & Koleksi (NavIconHanger) 24x24
+      // Verifikasi custom icons untuk Beranda (NavIconHome), Koleksi (NavIconHanger), & Wardrobe (NavIconWardrobe) 24x24
       final homeIconFinder = find.byType(NavIconHome);
       final hangerIconFinder = find.byType(NavIconHanger);
+      final wardrobeIconFinder = find.byType(NavIconWardrobe);
       expect(homeIconFinder, findsOneWidget);
       expect(hangerIconFinder, findsOneWidget);
+      expect(wardrobeIconFinder, findsOneWidget);
       expect(tester.getSize(homeIconFinder), const Size(24, 24));
       expect(tester.getSize(hangerIconFinder), const Size(24, 24));
+      expect(tester.getSize(wardrobeIconFinder), const Size(24, 24));
       final homeIcon = tester.widget<NavIconHome>(homeIconFinder);
       final hangerIcon = tester.widget<NavIconHanger>(hangerIconFinder);
+      final wardrobeIcon = tester.widget<NavIconWardrobe>(wardrobeIconFinder);
       expect(homeIcon.isActive, isTrue);
       expect(hangerIcon.isActive, isFalse);
+      expect(wardrobeIcon.isActive, isFalse);
       expect(homeIcon.activeColor, JavaraBottomNav.activeColor);
       expect(hangerIcon.activeColor, JavaraBottomNav.activeColor);
       expect(homeIcon.activeColor, isNot(Colors.white));
       expect(hangerIcon.activeColor, isNot(Colors.white));
 
-      // Verifikasi titik indikator aktif bawah sudah dihapus & semua baseline label sejajar
+      // Verifikasi titik indikator aktif bawah sudah dihapus & semua baseline label 4 tab samping sejajar
       expect(
         find.descendant(
-          of: find.byType(JavaraBottomNav),
+          of: navFinder,
           matching: find.byType(AnimatedAlign),
         ),
         findsNothing,
       );
-      final navFinder = find.byType(JavaraBottomNav);
       final berandaDy = tester
           .getBottomLeft(
             find.descendant(of: navFinder, matching: find.text('Beranda')),
@@ -74,14 +95,6 @@ void main() {
         tester
             .getBottomLeft(
               find.descendant(of: navFinder, matching: find.text('Koleksi')),
-            )
-            .dy,
-        berandaDy,
-      );
-      expect(
-        tester
-            .getBottomLeft(
-              find.descendant(of: navFinder, matching: find.text('Wardrobe')),
             )
             .dy,
         berandaDy,
@@ -103,6 +116,11 @@ void main() {
         berandaDy,
       );
 
+      // Verifikasi tombol kapsul tengah Wardrobe berada di tengah secara horizontal
+      final navCenterX = tester.getCenter(navFinder).dx;
+      final wardrobeCenterX = tester.getCenter(wardrobeIconFinder).dx;
+      expect((wardrobeCenterX - navCenterX).abs(), lessThan(4.0));
+
       // Verifikasi tidak ada label tab lama yang tidak ada di desain baru
       expect(find.text('Jelajah'), findsNothing);
       expect(find.text('Katalog'), findsNothing);
@@ -116,12 +134,11 @@ void main() {
       expect(tester.widget<NavIconHome>(homeIconFinder).isActive, isFalse);
       expect(tester.widget<NavIconHanger>(hangerIconFinder).isActive, isTrue);
 
-      // Switch ke Tab Wardrobe (Tab 2)
-      await tester.tap(
-        find.descendant(of: navFinder, matching: find.text('Wardrobe')),
-      );
+      // Switch ke Tab Wardrobe (Tab 2) lewat tombol kapsul tengah
+      await tester.tap(wardrobeIconFinder);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.widget<NavIconWardrobe>(wardrobeIconFinder).isActive, isTrue);
       expect(find.text('Ruang Coba Busana Adat Jawa Tengah'), findsOneWidget);
       expect(find.text('Coba Busana'), findsOneWidget);
 

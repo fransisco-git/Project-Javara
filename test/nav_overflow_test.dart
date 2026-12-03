@@ -3,12 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jawara_app/features/home/javara_bottom_nav.dart';
 import 'package:jawara_app/widgets/navigation/nav_icon_hanger.dart';
 import 'package:jawara_app/widgets/navigation/nav_icon_home.dart';
+import 'package:jawara_app/widgets/navigation/nav_icon_wardrobe.dart';
 
 Widget _berandaIcon(BuildContext context, bool isSelected) =>
     NavIconHome(isActive: isSelected);
 
 Widget _koleksiIcon(BuildContext context, bool isSelected) =>
     NavIconHanger(isActive: isSelected);
+
+Widget _wardrobeIcon(BuildContext context, bool isSelected) =>
+    NavIconWardrobe(isActive: isSelected);
 
 void main() {
   const items = [
@@ -28,6 +32,8 @@ void main() {
       label: 'Wardrobe',
       activeIcon: Icons.checkroom_rounded,
       inactiveIcon: Icons.checkroom_outlined,
+      iconBuilder: _wardrobeIcon,
+      isCenterHighlight: true,
     ),
     NavItemData(
       label: 'Tersimpan',

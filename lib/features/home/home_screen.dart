@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/theme.dart';
 import '../../widgets/navigation/nav_icon_hanger.dart';
 import '../../widgets/navigation/nav_icon_home.dart';
+import '../../widgets/navigation/nav_icon_wardrobe.dart';
 import '../fashion/screens/clothing_catalog_screen.dart';
 import '../fashion/screens/tersimpan_tab.dart';
 import '../fashion/screens/wardrobe_try_on_screen.dart';
@@ -40,6 +41,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  static Widget _buildWardrobeIcon(BuildContext context, bool isSelected) {
+    return NavIconWardrobe(
+      isActive: isSelected,
+      activeColor: JavaraBottomNav.surfaceColor,
+      inactiveColor: const Color(0xFFF3E6CE),
+      cutoutColor: JavaraBottomNav.activeColor,
+    );
+  }
+
   static const _items = [
     NavItemData(
       label: 'Beranda',
@@ -57,6 +67,8 @@ class _HomeScreenState extends State<HomeScreen> {
       label: 'Wardrobe',
       activeIcon: Icons.checkroom_rounded,
       inactiveIcon: Icons.checkroom_outlined,
+      iconBuilder: _buildWardrobeIcon,
+      isCenterHighlight: true,
     ),
     NavItemData(
       label: 'Tersimpan',
