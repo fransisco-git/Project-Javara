@@ -18,6 +18,12 @@
 //     "error": null
 //   }
 
+// Deklarasi tipe minimal agar editor TypeScript lokal tanpa ekstensi Deno tidak menampilkan error.
+declare const Deno: {
+  env: { get(key: string): string | undefined };
+  serve(handler: (req: Request) => Response | Promise<Response>): void;
+};
+
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -100,7 +106,6 @@ function detectImageType(bytes: Uint8Array): {
   mimeType: string;
   extension: string;
 } {
-  // PNG: 89 50 4E 47
   if (
     bytes.length >= 4 &&
     bytes[0] === 0x89 &&
@@ -110,7 +115,6 @@ function detectImageType(bytes: Uint8Array): {
   ) {
     return { mimeType: "image/png", extension: "png" };
   }
-  // WebP: RIFF....WEBP
   if (
     bytes.length >= 12 &&
     bytes[0] === 0x52 &&
@@ -278,10 +282,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   try {
     // Langkah 1: Upload foto pengguna ke Genlook (/images/upload) untuk mendapatkan imageId
     const { mimeType, extension } = detectImageType(personBytes);
+    const arrayBuffer = personBytes.buffer.slice(
+      personBytes.byteOffset,
+      personBytes.byteOffset + personBytes.byteLength,
+    ) as ArrayBuffer;
     const formData = new FormData();
     formData.append(
       "file",
-      new Blob([personBytes], { type: mimeType }),
+      new Blob([arrayBuffer], { type: mimeType }),
       `person.${extension}`,
     );
 
