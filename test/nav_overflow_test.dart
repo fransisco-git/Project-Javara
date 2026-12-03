@@ -25,6 +25,11 @@ void main() {
       iconBuilder: _koleksiIcon,
     ),
     NavItemData(
+      label: 'Wardrobe',
+      activeIcon: Icons.checkroom_rounded,
+      inactiveIcon: Icons.checkroom_outlined,
+    ),
+    NavItemData(
       label: 'Tersimpan',
       activeIcon: Icons.bookmark_rounded,
       inactiveIcon: Icons.bookmark_outline_rounded,

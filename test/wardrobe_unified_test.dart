@@ -19,8 +19,8 @@ void main() {
     SavedGarmentsService.instance.savedOutfitsNotifier.value = [];
   });
 
-  group('4-Tab Floating Capsule Navigation Bar & HomeScreen Tests', () {
-    testWidgets('HomeScreen renders exactly 4 tabs: Beranda, Koleksi, Tersimpan, Profil without Wardrobe pill', (
+  group('5-Tab Floating Capsule Navigation Bar & HomeScreen Tests', () {
+    testWidgets('HomeScreen renders 5 tabs: Beranda, Koleksi, Wardrobe, Tersimpan, Profil', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(720, 1280);
@@ -33,9 +33,10 @@ void main() {
       );
       await tester.pump();
 
-      // Verifikasi 4 label teks tab standar
+      // Verifikasi 5 label teks tab standar
       expect(find.text('Beranda'), findsOneWidget);
       expect(find.text('Koleksi'), findsOneWidget);
+      expect(find.text('Wardrobe'), findsAtLeastNWidgets(1));
       expect(find.text('Tersimpan'), findsOneWidget);
       expect(find.text('Profil'), findsOneWidget);
 
@@ -63,28 +64,71 @@ void main() {
         ),
         findsNothing,
       );
-      final berandaDy = tester.getBottomLeft(find.text('Beranda')).dy;
-      expect(tester.getBottomLeft(find.text('Koleksi')).dy, berandaDy);
-      expect(tester.getBottomLeft(find.text('Tersimpan')).dy, berandaDy);
-      expect(tester.getBottomLeft(find.text('Profil')).dy, berandaDy);
-
-      // Verifikasi tombol Wardrobe pill di navbar sudah dihapus
-      expect(find.text('Wardrobe'), findsNothing);
-      expect(find.byIcon(Icons.checkroom_outlined), findsNothing);
+      final navFinder = find.byType(JavaraBottomNav);
+      final berandaDy = tester
+          .getBottomLeft(
+            find.descendant(of: navFinder, matching: find.text('Beranda')),
+          )
+          .dy;
+      expect(
+        tester
+            .getBottomLeft(
+              find.descendant(of: navFinder, matching: find.text('Koleksi')),
+            )
+            .dy,
+        berandaDy,
+      );
+      expect(
+        tester
+            .getBottomLeft(
+              find.descendant(of: navFinder, matching: find.text('Wardrobe')),
+            )
+            .dy,
+        berandaDy,
+      );
+      expect(
+        tester
+            .getBottomLeft(
+              find.descendant(of: navFinder, matching: find.text('Tersimpan')),
+            )
+            .dy,
+        berandaDy,
+      );
+      expect(
+        tester
+            .getBottomLeft(
+              find.descendant(of: navFinder, matching: find.text('Profil')),
+            )
+            .dy,
+        berandaDy,
+      );
 
       // Verifikasi tidak ada label tab lama yang tidak ada di desain baru
       expect(find.text('Jelajah'), findsNothing);
       expect(find.text('Katalog'), findsNothing);
 
       // Switch ke Tab Koleksi (Tab 1) -> NavIconHanger menjadi aktif, NavIconHome nonaktif
-      await tester.tap(find.text('Koleksi'));
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('Koleksi')),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 220));
       expect(tester.widget<NavIconHome>(homeIconFinder).isActive, isFalse);
       expect(tester.widget<NavIconHanger>(hangerIconFinder).isActive, isTrue);
 
-      // Switch ke Tab Tersimpan (Tab 2)
-      await tester.tap(find.text('Tersimpan'));
+      // Switch ke Tab Wardrobe (Tab 2)
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('Wardrobe')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Ruang Coba Busana Adat Jawa Tengah'), findsOneWidget);
+      expect(find.text('Coba Busana'), findsOneWidget);
+
+      // Switch ke Tab Tersimpan (Tab 3)
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('Tersimpan')),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -92,8 +136,10 @@ void main() {
       expect(find.text('Item Busana'), findsOneWidget);
       expect(find.text('Setelan Pusaka'), findsNothing);
 
-      // Switch ke Tab Profil (Tab 3)
-      await tester.tap(find.text('Profil'));
+      // Switch ke Tab Profil (Tab 4)
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('Profil')),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

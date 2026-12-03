@@ -6,12 +6,13 @@ import '../../widgets/navigation/nav_icon_hanger.dart';
 import '../../widgets/navigation/nav_icon_home.dart';
 import '../fashion/screens/clothing_catalog_screen.dart';
 import '../fashion/screens/tersimpan_tab.dart';
+import '../fashion/screens/wardrobe_try_on_screen.dart';
 import 'home_tab.dart';
 import 'javara_bottom_nav.dart';
 import 'profile_tab.dart';
 
-/// Kerangka utama setelah login: 4 tab fokus busana Jawa Tengah + floating capsule navigation bar.
-/// Tab: Beranda · Koleksi · Tersimpan · Profil
+/// Kerangka utama setelah login: 5 tab fokus busana Jawa Tengah + floating capsule navigation bar.
+/// Tab: Beranda · Koleksi · Wardrobe · Tersimpan · Profil
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -51,6 +52,11 @@ class _HomeScreenState extends State<HomeScreen> {
       activeIcon: Icons.grid_view_rounded,
       inactiveIcon: Icons.grid_view_outlined,
       iconBuilder: _buildKoleksiIcon,
+    ),
+    NavItemData(
+      label: 'Wardrobe',
+      activeIcon: Icons.checkroom_rounded,
+      inactiveIcon: Icons.checkroom_outlined,
     ),
     NavItemData(
       label: 'Tersimpan',
@@ -100,12 +106,19 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               TickerMode(
                 enabled: _index == 2,
-                child: TersimpanTab(
+                child: WardrobeTryOnScreen(
                   onOpenCatalog: () => setState(() => _index = 1),
                 ),
               ),
               TickerMode(
                 enabled: _index == 3,
+                child: TersimpanTab(
+                  onOpenCatalog: () => setState(() => _index = 1),
+                  onOpenWardrobe: () => setState(() => _index = 2),
+                ),
+              ),
+              TickerMode(
+                enabled: _index == 4,
                 child: JBackground(
                   variant: HeritageBackgroundVariant.profile,
                   child: SafeArea(
